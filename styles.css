@@ -45,7 +45,7 @@
   --primary-soft:var(--biolume-300);
   --secondary:var(--sonar-300);
   --tertiary:var(--nautilus-300);
-  --ring:rgba(56,225,212,.55);
+  --ring:rgba(56,225,212,.22);
   --shadow-lg:0 30px 80px -20px rgba(2,14,26,.7);
   --glow-primary:0 0 60px -8px rgba(56,225,212,.45);
   --glow-secondary:0 0 60px -8px rgba(76,125,240,.4);
@@ -97,11 +97,19 @@
   --surface-2:rgba(6,40,60,.06);
   --border:rgba(6,50,75,.12);
   --border-strong:rgba(6,50,75,.24);
-  --text:#08222E; --text-muted:#41647A; --text-dim:#6F8CA0;
-  --primary:var(--biolume-600); --primary-soft:var(--biolume-500);
-  --secondary:var(--sonar-500);
-  --tertiary:var(--nautilus-500);
-  --ring:rgba(11,163,150,.5);
+  --text:#08222E; --text-muted:#41647A; --text-dim:#527489;
+  /* These are darker than the dark-theme accents on purpose. The bright
+     bioluminescent teal reads at only 2.87:1 on a pale background, which
+     fails AA for text and — because --primary also paints the focus ring —
+     fails the 3:1 minimum for non-text UI too. Measured replacements:
+     primary 4.76:1, secondary 5.46:1, tertiary 5.84:1, text-dim 4.55:1. */
+  --primary:#0B7A70; --primary-soft:#0E8C81;
+  --secondary:#2C5BD0;
+  --tertiary:#6B3FD4;
+  /* gradient text needs the same treatment — the dark-theme ramp starts at
+     near-white, which disappears on a pale background */
+  --grad-text:linear-gradient(115deg,#0B7A70,#2C5BD0 62%,#6B3FD4);
+  --ring:rgba(11,122,112,.24);
   --nav-bg:rgba(238,246,250,.72); --nav-solid:rgba(243,249,252,.98);
   --card-bg:linear-gradient(160deg,rgba(255,255,255,.92),rgba(255,255,255,.6));
   --card-border:rgba(6,50,75,.12);
@@ -117,7 +125,7 @@
 
 /* ============================================================ RESET */
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-html{scroll-behavior:smooth}
+html{scroll-behavior:smooth;overflow-x:clip}
 body{
   font-family:var(--font-body);
   background:var(--bg);
@@ -268,7 +276,18 @@ section{position:relative;padding:clamp(4.5rem,9vw,8rem) 0}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .logo-txt{color:var(--text);transition:color .35s}
 .logo:hover .logo-txt{color:var(--foam)}
-.logo-caret{color:var(--primary);animation:blink 1.1s step-end infinite;margin-left:-.24rem}
+
+/* Keyboard users shouldn't have to tab the whole nav on every load. Hidden
+   off-screen until focused, then it drops in below the header. */
+.skip-link{
+  position:fixed;top:0;left:50%;z-index:1003;
+  transform:translate(-50%,-140%);
+  padding:.7rem 1.2rem;border-radius:0 0 12px 12px;
+  background:var(--primary);color:var(--btn-primary-fg);
+  font-family:var(--font-label);font-size:.8rem;font-weight:700;
+  transition:transform .3s cubic-bezier(.2,.8,.2,1);
+}
+.skip-link:focus-visible{transform:translate(-50%,0)}
 
 /* --- links + magnetic indicator --- */
 .nav-links{
@@ -327,7 +346,7 @@ section{position:relative;padding:clamp(4.5rem,9vw,8rem) 0}
 .nav-cta:hover::after{transform:translateX(120%)}
 
 .theme-toggle{
-  width:40px;height:40px;border-radius:100px;border:1px solid var(--border);
+  width:44px;height:44px;border-radius:100px;border:1px solid var(--border);
   display:grid;place-items:center;background:var(--surface);
   position:relative;overflow:hidden;transition:border-color .3s,color .3s,background .3s;
 }
@@ -343,7 +362,7 @@ section{position:relative;padding:clamp(4.5rem,9vw,8rem) 0}
 [data-theme=light] .ic-moon{opacity:1;transform:rotate(0) scale(1)}
 
 .burger{
-  display:none;width:40px;height:40px;border-radius:100px;
+  display:none;width:44px;height:44px;border-radius:100px;
   border:1px solid var(--border);background:var(--surface);
   flex-direction:column;gap:5px;align-items:center;justify-content:center;
   transition:border-color .3s;
@@ -495,9 +514,25 @@ section{position:relative;padding:clamp(4.5rem,9vw,8rem) 0}
 .about-lead{font-size:var(--step-1);line-height:1.6;margin-bottom:1.4rem}
 .about-lead b{color:var(--text)}
 .about p{color:var(--text-muted);margin-bottom:1.1rem}
+/* The one photograph on the page. Circular, so the square studio backdrop
+   reads as a warm accent against the water instead of a pasted rectangle.
+   width/height are on the <img> too, so it reserves its box before it loads. */
+.portrait{margin:0;display:flex;justify-content:center}
+.portrait img{
+  width:clamp(120px,15vw,158px);height:clamp(120px,15vw,158px);
+  border-radius:50%;object-fit:cover;display:block;
+  border:2px solid var(--border-strong);
+  box-shadow:0 0 0 7px var(--surface-2),0 20px 44px -20px rgba(0,0,0,.5);
+  background:var(--surface-2);
+}
 .stat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:1rem;margin-top:2rem}
 .stat{background:var(--card-bg);border:1px solid var(--card-border);border-radius:var(--radius);padding:1.4rem}
 .stat .num{font-family:var(--font-display);font-weight:800;font-size:var(--step-3);line-height:1;background:var(--grad-text);-webkit-background-clip:text;background-clip:text;color:transparent}
+/* A year and a certificate name are facts, not metrics — same treatment,
+   but they never animate up from zero, so they need to sit at a size that
+   fits real words rather than two digits. */
+.stat .num.plain{font-size:calc(var(--step-3) * .92)}
+.stat .num.plain.sm{font-size:calc(var(--step-3) * .8);letter-spacing:-.01em}
 .stat .lbl{color:var(--text-muted);font-size:.85rem;margin-top:.4rem}
 /* small instrument-style heading above the sidebar timeline */
 .side-cap{
@@ -524,14 +559,14 @@ section{position:relative;padding:clamp(4.5rem,9vw,8rem) 0}
 #skill-sphere:active{cursor:grabbing}
 .s-tag{position:absolute;top:50%;left:50%;font-family:var(--font-label);font-size:.82rem;font-weight:600;padding:.32rem .62rem;border-radius:9px;background:var(--card-bg);border:1px solid var(--border-strong);color:var(--text-muted);white-space:nowrap;pointer-events:none;user-select:none;will-change:transform,opacity;transition:color .25s}
 .skill-cats{display:grid;gap:1.5rem}
-.skill-cat h4{
+.skill-cat h3{
   font-family:var(--font-label);font-size:.7rem;font-weight:600;
   text-transform:uppercase;letter-spacing:var(--track-label);
   color:var(--secondary);margin-bottom:.9rem;
   display:flex;align-items:center;gap:.6rem;
 }
 /* a short rule after the label, like a depth marking on an instrument */
-.skill-cat h4::after{content:"";height:1px;flex:1;background:var(--rail-line)}
+.skill-cat h3::after{content:"";height:1px;flex:1;background:var(--rail-line)}
 .chips{display:flex;flex-wrap:wrap;gap:.6rem}
 .chip{
   display:inline-flex;align-items:center;gap:.5rem;padding:.5rem .9rem;border-radius:100px;
@@ -563,7 +598,15 @@ section{position:relative;padding:clamp(4.5rem,9vw,8rem) 0}
 .card-idx{font-family:var(--font-label);font-size:.75rem;color:var(--text-dim)}
 .card-ico{width:52px;height:52px;border-radius:14px;background:var(--grad-brand);display:grid;place-items:center;margin:.4rem 0 1rem;transform:translateZ(40px);box-shadow:var(--glow-primary)}
 .card-ico svg{width:26px;height:26px;color:var(--btn-primary-fg)}
-.card h3{font-family:var(--font-display);font-weight:700;font-size:1.3rem;margin-bottom:.55rem;transform:translateZ(28px)}
+.card h3{font-family:var(--font-display);font-weight:700;font-size:1.3rem;margin-bottom:.35rem;transform:translateZ(28px)}
+/* the stack, stated once at the top of the card so it is scannable without
+   opening the detail panel */
+.card p.card-meta{
+  font-family:var(--font-label);font-size:.72rem;font-weight:600;
+  text-transform:uppercase;letter-spacing:var(--track-label);
+  color:var(--primary);margin-bottom:.7rem;
+  transform:translateZ(22px);
+}
 .card p{color:var(--text-muted);font-size:.94rem;margin-bottom:1.1rem;transform:translateZ(18px)}
 .card .tags{display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:1.2rem}
 .card .tags span{font-family:var(--font-label);font-size:.72rem;padding:.28rem .6rem;border-radius:7px;background:var(--surface-2);color:var(--text-muted)}
@@ -571,17 +614,33 @@ section{position:relative;padding:clamp(4.5rem,9vw,8rem) 0}
 .card-links a,.card-links button{display:inline-flex;align-items:center;gap:.4rem;color:var(--secondary);font-weight:600}
 .card-links a:hover,.card-links button:hover{color:var(--primary)}
 .card-links svg{width:15px;height:15px}
-.soon{color:var(--text-dim)!important;cursor:default}
-.soon-cap{
-  display:block;margin-top:1.4rem;font-family:var(--font-label);font-size:.68rem;
-  font-weight:600;text-transform:uppercase;letter-spacing:var(--track-label);
-  color:var(--text-dim);
+/* Replaces three dead "Code · soon" links with one real destination. */
+.proj-more{
+  margin-top:clamp(1.6rem,3vw,2.2rem);
+  font-family:var(--font-label);font-size:.88rem;color:var(--text-muted);
 }
+.proj-more a{
+  color:var(--primary);font-weight:600;
+  border-bottom:1px solid transparent;transition:border-color .25s;
+}
+.proj-more a:hover,.proj-more a:focus-visible{border-bottom-color:var(--primary)}
+
+/* GitHub link in the project detail panel */
+.m-repo{
+  display:inline-flex;align-items:center;gap:.5rem;margin-top:1.5rem;
+  padding:.6rem 1.05rem;border-radius:100px;
+  border:1px solid var(--border-strong);
+  font-family:var(--font-label);font-size:.8rem;font-weight:600;
+  color:var(--text-muted);
+  transition:color .25s,border-color .25s,background .25s;
+}
+.m-repo svg{width:16px;height:16px}
+.m-repo:hover,.m-repo:focus-visible{color:var(--primary);border-color:var(--primary);background:var(--surface-2)}
 
 /* ============================================================ CERT */
 .cert{display:flex;align-items:center;gap:1rem;background:var(--card-bg);border:1px solid var(--card-border);border-radius:var(--radius);padding:1.2rem 1.4rem;max-width:520px;margin-top:2rem}
 .cert .ic{width:46px;height:46px;border-radius:12px;border:1px solid var(--border);display:grid;place-items:center;color:var(--secondary);flex:none}
-.cert h4{font-family:var(--font-display);font-weight:700;font-size:1.05rem}
+.cert h3{font-family:var(--font-display);font-weight:700;font-size:1.05rem}
 .cert span{color:var(--text-muted);font-size:.85rem;font-family:var(--font-label)}
 
 /* ============================================================ CONTACT */
@@ -597,10 +656,28 @@ section{position:relative;padding:clamp(4.5rem,9vw,8rem) 0}
   width:100%;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);
   padding:.85rem 1rem;color:var(--text);font-family:var(--font-body);font-size:1rem;transition:.25s;resize:vertical;
 }
-.form-field input:focus,.form-field textarea:focus{outline:none;border-color:var(--primary);background:var(--surface-2);box-shadow:0 0 0 4px rgba(56,225,212,.12)}
+/* The bespoke focus treatment below replaces the global outline, so it has to
+   carry the same weight on its own: a 2px ring in --primary plus a wider
+   halo. --primary is contrast-checked in both themes. */
+.form-field input:focus-visible,.form-field textarea:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.form-field input:focus,.form-field textarea:focus{outline:none;border-color:var(--primary);background:var(--surface-2);box-shadow:0 0 0 4px var(--ring)}
 .form-field.err input,.form-field.err textarea{border-color:var(--danger)}
 .form-field .msg{font-size:.75rem;color:var(--danger);margin-top:.35rem;display:none}
 .form-field.err .msg{display:block}
+
+/* full-width buttons, previously inline styles */
+.btn-block{width:100%;justify-content:center}
+.side-resume{margin-top:1.6rem}
+
+/* Says out loud that this is a mailto handoff, not a server. */
+.form-note{
+  margin-top:.9rem;font-size:.82rem;line-height:1.6;color:var(--text-dim);
+}
+.form-note a{color:var(--primary);font-weight:600;overflow-wrap:anywhere}
+.form-live{
+  margin-top:.7rem;font-family:var(--font-label);font-size:.8rem;
+  color:var(--primary);min-height:1.2em;
+}
 .contact-side .row{display:flex;align-items:center;gap:1rem;padding:1rem 0;border-bottom:1px solid var(--border)}
 .contact-side .row .ic{width:44px;height:44px;border-radius:12px;border:1px solid var(--border);display:grid;place-items:center;color:var(--primary);flex:none}
 .contact-side .row .ic svg{width:20px;height:20px}
@@ -641,7 +718,7 @@ footer .logo{font-size:1rem;margin-bottom:.85rem}
 .f-cap{
   font-family:var(--font-label);font-size:.68rem;font-weight:600;
   text-transform:uppercase;letter-spacing:var(--track-label);
-  color:var(--text-dim);margin-bottom:.7rem;
+  color:var(--text-dim);margin:0 0 .7rem;
 }
 .f-set a{
   /* 40px min touch target, and the label itself is the whole hit area */
@@ -695,7 +772,7 @@ footer .logo{font-size:1rem;margin-bottom:.85rem}
 .modal ul li svg{width:18px;height:18px;color:var(--primary);flex:none;margin-top:4px}
 .modal .tags{display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:1.5rem}
 .modal .tags span{font-family:var(--font-label);font-size:.72rem;padding:.3rem .65rem;border-radius:7px;background:var(--surface-2);color:var(--text-muted)}
-.modal-close{position:absolute;top:1.1rem;right:1.1rem;width:38px;height:38px;border-radius:10px;border:1px solid var(--border);display:grid;place-items:center;transition:.2s}
+.modal-close{position:absolute;top:1.1rem;right:1.1rem;width:44px;height:44px;border-radius:12px;border:1px solid var(--border);display:grid;place-items:center;transition:.2s}
 .modal-close:hover{border-color:var(--danger);color:var(--danger)}
 .modal-close svg{width:18px;height:18px}
 
@@ -1225,7 +1302,7 @@ html:not([data-zone]) .z-sun{opacity:.8;visibility:visible}
 
   .cert{padding:1.05rem 1.15rem;gap:.85rem}
   .contact-side .row{gap:.85rem;padding:.9rem 0}
-  .contact-side .row .ic{width:40px;height:40px;border-radius:11px}
+  .contact-side .row .ic{width:42px;height:42px;border-radius:11px}
 
   .modal{padding:1.7rem 1.35rem;border-radius:20px;max-height:86svh}
   .modal-back{padding:1rem}
@@ -1247,7 +1324,7 @@ html:not([data-zone]) .z-sun{opacity:.8;visibility:visible}
 
   .hero h1{font-size:clamp(2.35rem,11vw,3rem)}
   .socials{gap:.6rem}
-  .socials a{width:40px;height:40px}
+  .socials a{width:44px;height:44px}
 
   .stat-grid{gap:.75rem}
   .filters{gap:.45rem;margin:1.6rem 0}

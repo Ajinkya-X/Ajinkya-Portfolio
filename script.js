@@ -26,10 +26,22 @@
   /* ---------------- THEME ---------------- */
   const root = document.documentElement, themeBtn = $("#themeBtn");
   const setTheme = t => t==="light" ? root.setAttribute("data-theme","light") : root.removeAttribute("data-theme");
-  try { const s=localStorage.getItem("theme"); if(s) setTheme(s); } catch(e){}
+  /* Saved choice wins; otherwise follow the OS instead of always booting dark. */
+  let stored=null;
+  try { stored=localStorage.getItem("theme"); } catch(e){}
+  if(stored) setTheme(stored);
+  else if(matchMedia("(prefers-color-scheme: light)").matches) setTheme("light");
+  const syncThemeBtn = () => {
+    if(!themeBtn) return;
+    const light = root.getAttribute("data-theme")==="light";
+    themeBtn.setAttribute("aria-pressed", light ? "true" : "false");
+    themeBtn.setAttribute("aria-label", light ? "Switch to dark theme" : "Switch to light theme");
+  };
+  syncThemeBtn();
   themeBtn && themeBtn.addEventListener("click", () => {
     const next = root.getAttribute("data-theme")==="light" ? "dark" : "light";
     setTheme(next);
+    syncThemeBtn();
     try { localStorage.setItem("theme", next); } catch(e){}
   });
 
@@ -59,16 +71,35 @@
 
   /* ---------------- NAV / SCROLL ---------------- */
   const nav=$("#nav"), burger=$("#burger"), navLinks=$("#navLinks"), progress=$("#progress"), toTop=$("#toTop");
-  const sections=$$("section[id]"), navItems=$$("#navLinks a");
+  /* #hero is a <header>, not a <section>, so a "section[id]" query missed it
+     and Home never lit up in the nav. */
+  const sections=$$("header[id], section[id]"), navItems=$$("#navLinks a");
   /* ---------------- MAGNETIC NAV INDICATOR ----------------
      Tracks the hovered link, settles on the active section on mouse-out.
      Transform/width only, so it stays on the compositor.               */
   const indicator=$("#navIndicator"), sectionLinks=$$('#navLinks a[href^="#"]');
+  /* Section tops and link geometry are measured on resize, not on every scroll
+     frame. Reading offsetTop/offsetWidth after writing styles in the same frame
+     forces a synchronous reflow, which is what made scrolling stutter. */
+  /* Declared up here, not next to lockScroll() below, because measure() reads
+     it and measure() runs during start-up — a `let` further down the file would
+     still be in its temporal dead zone at that point. */
+  let lockY=0, locks=0;
+  let tops=[], linkBox=new Map();
+  function measure(){
+    /* While the scroll is locked the body is position-fixed and every offsetTop
+       reads as if the page were scrolled to zero. Measuring then would poison
+       the scroll-spy, so skip it; unlockScroll() re-measures. */
+    if(locks>0) return;
+    tops = sections.map(s => ({id:s.id, top:s.offsetTop}));
+    linkBox = new Map(sectionLinks.map(a => [a,{w:a.offsetWidth,l:a.offsetLeft}]));
+  }
   function placeIndicator(el){
     if(!indicator || !el) return;
     if(innerWidth<=900){ indicator.style.opacity="0"; return; }
-    indicator.style.width = el.offsetWidth + "px";
-    indicator.style.transform = "translate3d(" + el.offsetLeft + "px,-50%,0)";
+    const b = linkBox.get(el) || {w:el.offsetWidth,l:el.offsetLeft};
+    indicator.style.width = b.w + "px";
+    indicator.style.transform = "translate3d(" + b.l + "px,-50%,0)";
     indicator.style.opacity = "1";
   }
   function moveIndicator(){
@@ -81,9 +112,9 @@
     a.addEventListener("focus",      () => placeIndicator(a));
   });
   navLinks && navLinks.addEventListener("mouseleave", moveIndicator);
-  addEventListener("resize", moveIndicator);
+  addEventListener("resize", () => { measure(); moveIndicator(); });
   // fonts land after first paint and change link widths, so re-measure
-  if(document.fonts && document.fonts.ready) document.fonts.ready.then(moveIndicator);
+  if(document.fonts && document.fonts.ready) document.fonts.ready.then(()=>{ measure(); moveIndicator(); });
 
   /* ---------------- DEPTH (the dive) ----------------
      Scroll position becomes depth: --depth goes 0 -> 1 on the root element,
@@ -126,22 +157,76 @@
     setDepth(max>0 ? Math.min(Math.max(y/max,0),1) : 0);
     if(toTop) toTop.classList.toggle("show", y>560);
     let cur=""; const pos=y+innerHeight*0.35;
-    sections.forEach(s => { if(s.offsetTop<=pos) cur=s.id; });
+    for(const s of tops){ if(s.top<=pos) cur=s.id; }
     navItems.forEach(a => a.classList.toggle("active", a.getAttribute("href")==="#"+cur));
     moveIndicator();
     lastY = y<0 ? 0 : y;
   }
   let ticking=false;
   addEventListener("scroll", () => { if(!ticking){ requestAnimationFrame(()=>{onScroll();ticking=false;}); ticking=true; } }, {passive:true});
+  measure();
   onScroll();
+  // images and late fonts change section tops, so take one more reading
+  addEventListener("load", () => { measure(); onScroll(); });
 
+  /* Scroll lock. body{overflow:hidden} alone does not hold on iOS Safari, so
+     the body is position-fixed at its current offset and restored on close.
+     Counted, because the menu and the modal can both ask for it. */
+  function lockScroll(){
+    if(locks++ > 0) return;
+    lockY=scrollY;
+    document.body.style.position="fixed";
+    document.body.style.top=(-lockY)+"px";
+    document.body.style.left="0";
+    document.body.style.right="0";
+    document.body.style.overflow="hidden";
+  }
+  function unlockScroll(){
+    if(locks===0) return;
+    if(--locks > 0) return;
+    document.body.style.position="";
+    document.body.style.top="";
+    document.body.style.left="";
+    document.body.style.right="";
+    document.body.style.overflow="";
+    scrollTo({top:lockY, behavior:"auto"});
+    measure();   // offsets were unreadable while the body was fixed
+  }
+
+  function closeMenu(returnFocus){
+    if(!navLinks || !navLinks.classList.contains("open")) return;
+    navLinks.classList.remove("open");
+    if(burger){
+      burger.classList.remove("open");
+      burger.setAttribute("aria-expanded","false");
+      burger.setAttribute("aria-label","Open menu");
+      if(returnFocus!==false) burger.focus();
+    }
+    unlockScroll();
+  }
   burger && burger.addEventListener("click", () => {
     const open=navLinks.classList.toggle("open");
     burger.classList.toggle("open", open);
     burger.setAttribute("aria-expanded", open ? "true" : "false");
     burger.setAttribute("aria-label", open ? "Close menu" : "Open menu");
-    document.body.style.overflow = open ? "hidden" : "";
-    if(open) nav && nav.classList.remove("nav-hidden");
+    if(open){
+      lockScroll();
+      nav && nav.classList.remove("nav-hidden");
+      const first=$('#navLinks a');
+      if(first) requestAnimationFrame(()=>first.focus());
+    } else unlockScroll();
+  });
+  /* Escape closes the menu, and Tab is kept inside it while it is open —
+     without this the visitor tabs straight into the page behind the overlay. */
+  addEventListener("keydown", e => {
+    if(!navLinks || !navLinks.classList.contains("open")) return;
+    if(e.key==="Escape"){ e.preventDefault(); closeMenu(); return; }
+    if(e.key!=="Tab") return;
+    const items=[burger].concat($$('#navLinks a')).filter(Boolean);
+    if(!items.length) return;
+    const first=items[0], last=items[items.length-1];
+    if(e.shiftKey && document.activeElement===first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); first.focus(); }
   });
   const surface = () => scrollTo({top:0, behavior: reduce?"auto":"smooth"});
   toTop && toTop.addEventListener("click", surface);
@@ -154,10 +239,16 @@
       const el=document.querySelector(id);
       if(el){
         e.preventDefault();
+        /* Close first: while the menu is open the body is position-fixed, so
+           scrolling has to wait until the lock is released or it lands nowhere. */
+        closeMenu(false);
         el.scrollIntoView({behavior: reduce?"auto":"smooth", block:"start"});
-        navLinks && navLinks.classList.remove("open");
-        if(burger){ burger.classList.remove("open"); burger.setAttribute("aria-expanded","false"); burger.setAttribute("aria-label","Open menu"); }
-        document.body.style.overflow="";
+        /* A skip link that only scrolls leaves the keyboard behind, so move
+           focus into the target as well. */
+        if(a.classList.contains("skip-link")){
+          el.setAttribute("tabindex","-1");
+          el.focus({preventScroll:true});
+        }
       }
     }
   }));
@@ -190,7 +281,7 @@
 
   /* ---------------- ROTATING ROLE ---------------- */
   const roleEl=$("#role");
-  const roles=["Full stack Java developer","Java \u00b7 SQL \u00b7 JavaScript","Graduating 2026"];
+  const roles=["Java full stack developer","Java \u00b7 MySQL \u00b7 JavaScript","Graduating 2026"];
   if(roleEl && !reduce){
     let ri=0,ci=0,del=false; roleEl.textContent="";
     (function type(){
@@ -249,20 +340,68 @@
   ];
   const modalBack=$("#modalBack"), modalClose=$("#modalClose");
   const mTitle=$("#mTitle"), mRole=$("#mRole"), mDesc=$("#mDesc"), mHigh=$("#mHigh"), mTags=$("#mTags");
-  const checkSvg='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>';
+  const CHECK_PATH="M5 12l5 5L20 7";
+  /* Built with createElement rather than innerHTML: the copy is mine, but a
+     string-concatenated template is the kind of thing that quietly becomes an
+     injection point the first time the data stops being hard-coded. */
+  function checkIcon(){
+    const NS="http://www.w3.org/2000/svg";
+    const svg=document.createElementNS(NS,"svg");
+    svg.setAttribute("viewBox","0 0 24 24");
+    svg.setAttribute("fill","none");
+    svg.setAttribute("stroke","currentColor");
+    svg.setAttribute("stroke-width","2.5");
+    svg.setAttribute("stroke-linecap","round");
+    svg.setAttribute("stroke-linejoin","round");
+    svg.setAttribute("aria-hidden","true");
+    const path=document.createElementNS(NS,"path");
+    path.setAttribute("d",CHECK_PATH);
+    svg.appendChild(path);
+    return svg;
+  }
+  let lastFocus=null;
+  const modalIsOpen=()=>!!modalBack && modalBack.classList.contains("open");
   function openModal(i){
     const p=projects[i]; if(!p||!modalBack) return;
+    lastFocus=document.activeElement;
     mTitle.textContent=p.title; mRole.textContent=p.role; mDesc.textContent=p.desc;
-    mHigh.innerHTML=p.highlights.map(h=>"<li>"+checkSvg+"<span>"+h+"</span></li>").join("");
-    mTags.innerHTML=p.tags.map(t=>"<span>"+t+"</span>").join("");
+    mHigh.textContent=""; mTags.textContent="";
+    p.highlights.forEach(h=>{
+      const li=document.createElement("li"), sp=document.createElement("span");
+      sp.textContent=h;
+      li.appendChild(checkIcon()); li.appendChild(sp);
+      mHigh.appendChild(li);
+    });
+    p.tags.forEach(t=>{
+      const sp=document.createElement("span"); sp.textContent=t; mTags.appendChild(sp);
+    });
     modalBack.classList.add("open"); modalBack.setAttribute("aria-hidden","false");
-    document.body.style.overflow="hidden";
+    lockScroll();
+    /* aria-modal only means anything if focus actually goes in and stays in. */
+    if(modalClose) requestAnimationFrame(()=>modalClose.focus());
   }
-  function closeModal(){ if(!modalBack) return; modalBack.classList.remove("open"); modalBack.setAttribute("aria-hidden","true"); document.body.style.overflow=""; }
+  function closeModal(){
+    if(!modalIsOpen()) return;
+    modalBack.classList.remove("open");
+    modalBack.setAttribute("aria-hidden","true");
+    unlockScroll();
+    if(lastFocus && lastFocus.focus) lastFocus.focus();
+    lastFocus=null;
+  }
   $$(".js-detail").forEach(b => b.addEventListener("click", () => openModal(+b.dataset.proj)));
   modalClose && modalClose.addEventListener("click", closeModal);
   modalBack && modalBack.addEventListener("click", e => { if(e.target===modalBack) closeModal(); });
-  addEventListener("keydown", e => { if(e.key==="Escape") closeModal(); });
+  addEventListener("keydown", e => {
+    if(!modalIsOpen()) return;
+    if(e.key==="Escape"){ e.preventDefault(); closeModal(); return; }
+    if(e.key!=="Tab") return;
+    const items=$$('button, [href], input, textarea, [tabindex]:not([tabindex="-1"])', modalBack)
+      .filter(el=>!el.disabled && el.getClientRects().length>0);
+    if(!items.length) return;
+    const first=items[0], last=items[items.length-1];
+    if(e.shiftKey && document.activeElement===first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); first.focus(); }
+  });
 
   /* ---------------- TOAST ---------------- */
   const toastWrap=$("#toast-wrap");
@@ -270,7 +409,9 @@
     if(!toastWrap) return;
     const t=document.createElement("div");
     t.className="toast";
-    t.innerHTML=checkSvg+"<span>"+msg+"</span>";
+    const sp=document.createElement("span");
+    sp.textContent=msg;
+    t.appendChild(checkIcon()); t.appendChild(sp);
     toastWrap.appendChild(t);
     requestAnimationFrame(()=>t.classList.add("show"));
     setTimeout(()=>{ t.classList.remove("show"); setTimeout(()=>t.remove(),400); }, 3200);
@@ -287,32 +428,50 @@
     setTimeout(()=>copyBtn.textContent="copy",1800);
   });
 
-  /* ---------------- CONTACT FORM ---------------- */
+  /* ---------------- CONTACT FORM ----------------
+     There is no server behind this page, so the form composes a mail in the
+     visitor's own client. That is stated in the UI rather than dressed up as a
+     submission, and the form is never reset — if the handoff fails the words
+     are still there to copy.                                              */
   const form=$("#contactForm");
   if(form){
     const name=$("#cName"), email=$("#cEmail"), msg=$("#cMsg");
+    const live=$("#formLive");
     const field=el=>el.closest(".form-field");
-    const setErr=(el,bad)=>field(el).classList.toggle("err",bad);
-    [name,email,msg].forEach(el=>el.addEventListener("input",()=>field(el).classList.remove("err")));
+    const say=t=>{ if(live) live.textContent=t; };
+    function setErr(el,bad){
+      field(el).classList.toggle("err",bad);
+      el.setAttribute("aria-invalid", bad ? "true" : "false");
+    }
+    [name,email,msg].forEach(el=>el.addEventListener("input",()=>{
+      field(el).classList.remove("err");
+      el.setAttribute("aria-invalid","false");
+    }));
     form.addEventListener("submit", e => {
       e.preventDefault();
       const okName=name.value.trim().length>0;
       const okMail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim());
       const okMsg=msg.value.trim().length>=10;
       setErr(name,!okName); setErr(email,!okMail); setErr(msg,!okMsg);
-      if(!(okName&&okMail&&okMsg)) return;
+      if(!(okName&&okMail&&okMsg)){
+        // send the keyboard to the problem instead of leaving it to be hunted
+        const firstBad=[[name,okName],[email,okMail],[msg,okMsg]].find(p=>!p[1]);
+        if(firstBad) firstBad[0].focus();
+        say("Please fix the highlighted fields.");
+        return;
+      }
       const subject=encodeURIComponent("Portfolio contact from "+name.value.trim());
       const body=encodeURIComponent(name.value.trim()+" <"+email.value.trim()+">\n\n"+msg.value.trim());
-      window.location.href="mailto:ajinkaya01@gmail.com?subject="+subject+"&body="+body;
+      say("Handing your message to your email app. Nothing was sent from this page.");
       toast("Opening your email app…");
-      form.reset();
+      window.location.href="mailto:ajinkaya01@gmail.com?subject="+subject+"&body="+body;
     });
   }
 
   /* ---------------- SKILL SPHERE (3D tag cloud) ---------------- */
   const sphere=$("#skill-sphere");
   if(sphere){
-    const tags=["Java","Core Java","Advanced Java","JavaScript","HTML5","CSS3","Bootstrap","SQL","JDBC","REST APIs","OOP","Git","GitHub","C","Responsive UI"];
+    const tags=["Java","Core Java","Advanced Java","OOP","JDBC","MySQL","SQL","JavaScript","HTML5","CSS3","Bootstrap","Git","GitHub","C","Responsive UI"];
     const N=tags.length;
     const pts=tags.map((t,i)=>{
       const span=document.createElement("span");
@@ -321,12 +480,10 @@
       return { span, x:Math.sin(phi)*Math.cos(th), y:Math.sin(phi)*Math.sin(th), z:Math.cos(phi) };
     });
     const radius=()=>Math.min(sphere.clientWidth, sphere.clientHeight)/2 - 26;
-    let ax=0,ay=0,tax=0.2,tay=0, drag=false,lx,ly, raf=null;
-    if(!isTouch || true){
-      sphere.addEventListener("pointerdown", e=>{ drag=true; lx=e.clientX; ly=e.clientY; try{sphere.setPointerCapture(e.pointerId);}catch(_){} });
-      sphere.addEventListener("pointermove", e=>{ if(!drag) return; tay+=(e.clientX-lx)*0.005; tax-=(e.clientY-ly)*0.005; lx=e.clientX; ly=e.clientY; });
-      ["pointerup","pointercancel","pointerleave"].forEach(ev=>sphere.addEventListener(ev,()=>drag=false));
-    }
+    let ax=0,ay=0,tax=0.2,tay=0, drag=false,lx,ly, raf=null, visible=true;
+    sphere.addEventListener("pointerdown", e=>{ drag=true; lx=e.clientX; ly=e.clientY; try{sphere.setPointerCapture(e.pointerId);}catch(_){} });
+    sphere.addEventListener("pointermove", e=>{ if(!drag) return; tay+=(e.clientX-lx)*0.005; tax-=(e.clientY-ly)*0.005; lx=e.clientX; ly=e.clientY; });
+    ["pointerup","pointercancel","pointerleave"].forEach(ev=>sphere.addEventListener(ev,()=>drag=false));
     function frame(){
       if(!drag && !reduce){ tay+=0.0038; tax+=0.0006; }
       ax+=(tax-ax)*0.1; ay+=(tay-ay)*0.1;
@@ -341,12 +498,18 @@
       }
       raf=requestAnimationFrame(frame);
     }
-    frame();
-    // pause when tab hidden
-    document.addEventListener("visibilitychange", () => {
-      if(document.hidden){ if(raf) cancelAnimationFrame(raf); raf=null; }
-      else if(!raf) frame();
-    });
+    function start(){ if(!raf && visible && !document.hidden) frame(); }
+    function stop(){ if(raf) cancelAnimationFrame(raf); raf=null; }
+    /* One frame so the cloud is never a blank box, then run only while it is on
+       screen and the tab is in front — no point spinning a sphere nobody sees. */
+    frame(); stop();
+    if("IntersectionObserver" in window){
+      new IntersectionObserver(ents=>{
+        visible=ents[0].isIntersecting;
+        visible ? start() : stop();
+      }, {threshold:0}).observe(sphere);
+    } else start();
+    document.addEventListener("visibilitychange", () => document.hidden ? stop() : start());
   }
 
   /* ---------------- MARINE SNOW (hero) ----------------
@@ -457,12 +620,20 @@
       renderer.render(scene,camera);
       raf=requestAnimationFrame(frame);
     }
+    let onScreen=true;
+    function start(){ if(!raf && onScreen && !document.hidden) frame(); }
+    function stop(){ if(raf) cancelAnimationFrame(raf); raf=null; }
     frame();
-
-    document.addEventListener("visibilitychange", () => {
-      if(document.hidden){ if(raf) cancelAnimationFrame(raf); raf=null; }
-      else if(!raf) frame();
-    });
+    /* The canvas lives in the hero, so once you have scrolled past it there is
+       nothing to draw. Stopping the loop there keeps the GPU out of it for the
+       rest of the page. */
+    if("IntersectionObserver" in window){
+      new IntersectionObserver(ents=>{
+        onScreen=ents[0].isIntersecting;
+        onScreen ? start() : stop();
+      }, {threshold:0}).observe(canvas);
+    }
+    document.addEventListener("visibilitychange", () => document.hidden ? stop() : start());
   })();
 
 })();

@@ -132,7 +132,6 @@ body{
   color:var(--text);
   font-size:var(--step-0);
   line-height:1.6;
-  overflow-x:hidden;
   scroll-padding-top:104px;
   -webkit-font-smoothing:antialiased;
   transition:background .5s ease,color .5s ease;

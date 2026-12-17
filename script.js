@@ -471,7 +471,7 @@
   /* ---------------- SKILL SPHERE (3D tag cloud) ---------------- */
   const sphere=$("#skill-sphere");
   if(sphere){
-    const tags=["Java","Core Java","Advanced Java","OOP","JDBC","MySQL","SQL","JavaScript","HTML5","CSS3","Bootstrap","Git","GitHub","C","Responsive UI"];
+    const tags=["Java","Core Java","Advanced Java","OOP","JDBC","MySQL","SQL","Spring Boot","REST API","Maven","JUnit","Docker","JavaScript","HTML5","CSS3","Bootstrap","Git","GitHub","VS Code","Debugging"];
     const N=tags.length;
     const pts=tags.map((t,i)=>{
       const span=document.createElement("span");
